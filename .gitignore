@@ -1,0 +1,26 @@
+# Rust build artifacts
+/target/
+/target-win/
+**/*.rs.bk
+
+# Secrets & local environment
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+*.pfx
+
+# Logs & crash dumps
+*.log
+core
+core.*
+
+# IDE & OS temporary files
+.DS_Store
+Thumbs.db
+*~
+*.swp
+*.swo
+.vscode/
+.idea/
