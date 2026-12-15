@@ -45,6 +45,7 @@ pub struct AppConfig {
     pub host_keymap: String,
     pub keymap: String,
     pub auto_capture_on_connect: bool,
+    pub paste_ime_off: bool,
     pub jiggler_enabled: bool,
     pub jiggler_interval_secs: u64,
     pub delay_3s: bool,
@@ -64,6 +65,7 @@ impl Default for AppConfig {
             host_keymap: "us".to_string(),
             keymap: "jis".to_string(),
             auto_capture_on_connect: true,
+            paste_ime_off: false,
             jiggler_enabled: false,
             jiggler_interval_secs: 60,
             delay_3s: false,
@@ -176,6 +178,7 @@ mod tests {
             host_keymap: "jis".to_string(),
             keymap: "us".to_string(),
             auto_capture_on_connect: false,
+            paste_ime_off: true,
             jiggler_enabled: true,
             jiggler_interval_secs: 120,
             delay_3s: true,
@@ -237,5 +240,6 @@ target_fps = 15
         assert_eq!(parsed.host_keymap, "us");
         assert_eq!(parsed.keymap, "jis");
         assert!(parsed.auto_capture_on_connect);
+        assert!(!parsed.paste_ime_off);
     }
 }

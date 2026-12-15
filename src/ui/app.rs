@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 struct PasteJob {
+    prefix_keys: Vec<Keycode>,
+    prefix_index: usize,
     chars: Vec<char>,
     index: usize,
     key_down: bool,
@@ -149,6 +151,7 @@ pub struct NanoKvmApp {
     pub capture_keyboard: bool,
     pub capture_mouse: bool,
     pub auto_capture_on_connect: bool,
+    pub paste_ime_off: bool,
     pub delay_3s: bool,
     pub test_text: String,
     pub custom_shortcuts: Vec<ShortcutConfig>,
@@ -254,6 +257,7 @@ impl NanoKvmApp {
             capture_keyboard: false,
             capture_mouse: false,
             auto_capture_on_connect: cfg.auto_capture_on_connect,
+            paste_ime_off: cfg.paste_ime_off,
             delay_3s: cfg.delay_3s,
             test_text: "Hello, NanoKVM!".to_string(),
             custom_shortcuts: cfg.shortcuts.clone(),
@@ -312,6 +316,7 @@ impl NanoKvmApp {
             host_keymap: self.host_layout.as_str().to_string(),
             keymap: self.target_layout.as_str().to_string(),
             auto_capture_on_connect: self.auto_capture_on_connect,
+            paste_ime_off: self.paste_ime_off,
             jiggler_enabled: self.jiggler_enabled,
             jiggler_interval_secs: self.jiggler_interval_secs,
             delay_3s: self.delay_3s,
@@ -531,7 +536,15 @@ impl NanoKvmApp {
             Duration::from_millis(50)
         };
         let total = chars.len();
+        let prefix_keys = if self.paste_ime_off {
+            // Idempotent IME OFF keys: NonConvert (Windows JIS MS-IME) and Lang2 (macOS Eisu)
+            vec![Keycode::Intl5Muhenkan, Keycode::Lang2]
+        } else {
+            Vec::new()
+        };
         self.paste_job = Some(PasteJob {
+            prefix_keys,
+            prefix_index: 0,
             chars,
             index: 0,
             key_down: false,
@@ -581,6 +594,30 @@ impl NanoKvmApp {
             return None;
         };
 
+        // Phase 1: Optional idempotent IME OFF prefix keys (NonConvert, Lang2)
+        if job.prefix_index < job.prefix_keys.len() {
+            if job.key_down {
+                hid.send_keyboard(KeyboardReport::release_all());
+                job.key_down = false;
+                job.prefix_index += 1;
+                let wait = if job.prefix_index >= job.prefix_keys.len() {
+                    Duration::from_millis(30)
+                } else {
+                    Duration::from_millis(12)
+                };
+                job.next_step_at = Instant::now() + wait;
+                return Some(wait);
+            } else {
+                let kc = job.prefix_keys[job.prefix_index];
+                hid.send_keyboard(KeyboardReport::single_key(kc, Modifiers::NONE));
+                job.key_down = true;
+                let wait = Duration::from_millis(12);
+                job.next_step_at = Instant::now() + wait;
+                return Some(wait);
+            }
+        }
+
+        // Phase 2: Main ASCII text typing
         if job.key_down {
             hid.send_keyboard(KeyboardReport::release_all());
             job.key_down = false;
@@ -887,34 +924,6 @@ impl eframe::App for NanoKvmApp {
             self.camera_notify_registered = true;
         }
 
-        // Poll latest video frame and update GPU texture in-place
-        if self.camera.is_capturing() {
-            if let Ok(Some(frame)) = self.camera.poll_frame() {
-                self.video_resolution = Some((frame.width, frame.height));
-                let image = egui::ColorImage::from_rgba_unmultiplied(
-                    [frame.width as usize, frame.height as usize],
-                    &frame.rgba_data,
-                );
-                match self.video_texture {
-                    Some(ref mut tex) => {
-                        tex.set(image, egui::TextureOptions::LINEAR);
-                    }
-                    None => {
-                        self.video_texture = Some(ctx.load_texture(
-                            "nanokvm_video_frame",
-                            image,
-                            egui::TextureOptions::LINEAR,
-                        ));
-                    }
-                }
-                self.record_video_frame_fps();
-            }
-        } else if let Some(err) = self.camera.last_error() {
-            if !self.status_message.contains(&err) {
-                self.status_message = err;
-            }
-        }
-
         // Surface any async HID worker error to the status bar
         if let Some(ref hid) = self.hid {
             if let Some(err) = hid.take_last_error() {
@@ -932,7 +941,7 @@ impl eframe::App for NanoKvmApp {
             ctx.request_repaint_after(wait);
         }
 
-        // Handle real-time keyboard capture with 6KRO + live modifier sync
+        // Handle real-time keyboard capture FIRST (before GPU texture upload) for lowest latency
         let window_focused = ctx.input(|i| i.focused);
         if self.capture_keyboard
             && self.hid.is_some()
@@ -1029,6 +1038,30 @@ impl eframe::App for NanoKvmApp {
             // Auto-release held keys when window loses focus, capture turns off, or typing in UI
             if let Some(ref hid) = self.hid {
                 hid.send_keyboard(report);
+            }
+        }
+
+        // Poll latest video frame (pre-converted on camera thread) and update GPU texture in-place
+        if self.camera.is_capturing() {
+            if let Ok(Some(frame)) = self.camera.poll_frame() {
+                self.video_resolution = Some((frame.width, frame.height));
+                match self.video_texture {
+                    Some(ref mut tex) => {
+                        tex.set(frame.color_image, egui::TextureOptions::LINEAR);
+                    }
+                    None => {
+                        self.video_texture = Some(ctx.load_texture(
+                            "nanokvm_video_frame",
+                            frame.color_image,
+                            egui::TextureOptions::LINEAR,
+                        ));
+                    }
+                }
+                self.record_video_frame_fps();
+            }
+        } else if let Some(err) = self.camera.last_error() {
+            if !self.status_message.contains(&err) {
+                self.status_message = err;
             }
         }
 
@@ -1207,6 +1240,31 @@ impl eframe::App for NanoKvmApp {
                                     self.send_shortcut(
                                         "PrintScreen",
                                         Keycode::PrintScreen,
+                                        Modifiers::NONE,
+                                    );
+                                    ui.close_menu();
+                                }
+                                ui.separator();
+                                if ui.button("IME OFF (NonConvert / Muhenkan)").clicked() {
+                                    self.send_shortcut(
+                                        "IME OFF (NonConvert)",
+                                        Keycode::Intl5Muhenkan,
+                                        Modifiers::NONE,
+                                    );
+                                    ui.close_menu();
+                                }
+                                if ui.button("IME OFF (Lang2 / Eisu)").clicked() {
+                                    self.send_shortcut(
+                                        "IME OFF (Lang2)",
+                                        Keycode::Lang2,
+                                        Modifiers::NONE,
+                                    );
+                                    ui.close_menu();
+                                }
+                                if ui.button("IME Toggle (Hankaku/Zenkaku)").clicked() {
+                                    self.send_shortcut(
+                                        "IME Toggle",
+                                        Keycode::Grave,
                                         Modifiers::NONE,
                                     );
                                     ui.close_menu();
@@ -1409,6 +1467,13 @@ impl eframe::App for NanoKvmApp {
                         ui.checkbox(
                             &mut self.auto_capture_on_connect,
                             "Auto-enable Key/Mouse on Connect",
+                        );
+                        ui.checkbox(
+                            &mut self.paste_ime_off,
+                            "Send IME OFF before Paste",
+                        )
+                        .on_hover_text(
+                            "Send NonConvert + Lang2 before typing pasted ASCII text (helps JIS MS-IME / macOS; Windows 11 MS-IME may ignore NonConvert)",
                         );
                         ui.horizontal(|ui| {
                             ui.label("Jiggler Interval:");

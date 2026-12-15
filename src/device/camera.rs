@@ -27,6 +27,9 @@ impl CameraDescriptor {
 pub struct VideoFrame {
     pub width: u32,
     pub height: u32,
+    #[cfg(feature = "gui")]
+    pub color_image: egui::ColorImage,
+    #[cfg(not(feature = "gui"))]
     pub rgba_data: Vec<u8>,
 }
 
@@ -306,12 +309,24 @@ mod nokhwa_impl {
                                         let height = rgba_img.height();
                                         let rgba_data = rgba_img.into_raw();
 
+                                        #[cfg(feature = "gui")]
+                                        let frame = VideoFrame {
+                                            width,
+                                            height,
+                                            color_image: egui::ColorImage::from_rgba_unmultiplied(
+                                                [width as usize, height as usize],
+                                                &rgba_data,
+                                            ),
+                                        };
+                                        #[cfg(not(feature = "gui"))]
+                                        let frame = VideoFrame {
+                                            width,
+                                            height,
+                                            rgba_data,
+                                        };
+
                                         if let Ok(mut slot) = latest_frame.lock() {
-                                            *slot = Some(VideoFrame {
-                                                width,
-                                                height,
-                                                rgba_data,
-                                            });
+                                            *slot = Some(frame);
                                         }
                                         if let Some(ref notify) = notify_fn {
                                             notify();

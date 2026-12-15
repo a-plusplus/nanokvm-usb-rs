@@ -137,7 +137,9 @@ pub enum Keycode {
     Intl2Katakana = 0x88,   // Katakana / Hiragana
     Intl3Yen = 0x89,        // JIS '\' (Yen / |)
     Intl4Henkan = 0x8A,     // Henkan (Convert)
-    Intl5Muhenkan = 0x8B,   // Muhenkan (No-Convert)
+    Intl5Muhenkan = 0x8B,   // Muhenkan (No-Convert / NonConvert)
+    Lang1 = 0x90,           // Kana / Hangul (macOS かな)
+    Lang2 = 0x91,           // Eisu / Hanja (macOS 英数)
 }
 
 impl Keycode {
@@ -218,6 +220,11 @@ impl Keycode {
             "left" | "leftarrow" => Some(Self::LeftArrow),
             "down" | "downarrow" => Some(Self::DownArrow),
             "up" | "uparrow" => Some(Self::UpArrow),
+            "grave" | "backquote" | "zenkaku" | "hankaku" => Some(Self::Grave),
+            "nonconvert" | "muhenkan" => Some(Self::Intl5Muhenkan),
+            "convert" | "henkan" => Some(Self::Intl4Henkan),
+            "lang1" | "kana" => Some(Self::Lang1),
+            "lang2" | "eisu" => Some(Self::Lang2),
             _ => None,
         }
     }
