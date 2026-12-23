@@ -20,7 +20,7 @@ enum CliKeymap {
 #[derive(Parser, Debug)]
 #[command(name = "nanokvm-usb-rs")]
 #[command(author = "nanokvm-usb-rs contributors")]
-#[command(version = "0.1.0")]
+#[command(version)]
 #[command(about = "Ultra-lightweight desktop client for Sipeed NanoKVM-USB", long_about = None)]
 struct Cli {
     /// Launch the desktop GUI (requires `--features gui`)

@@ -949,6 +949,13 @@ impl eframe::App for NanoKvmApp {
             && window_focused
             && !ctx.wants_keyboard_input()
         {
+            // Prevent Tab/Space/Enter from focusing or activating host UI toolbar buttons
+            ctx.memory_mut(|m| {
+                if let Some(id) = m.focused() {
+                    m.surrender_focus(id);
+                }
+            });
+
             let (events, current_mods) = ctx.input(|i| (i.events.clone(), i.modifiers));
             let keymap = self.active_keymap();
             let mut handled_key_event = false;
@@ -1102,7 +1109,7 @@ impl eframe::App for NanoKvmApp {
                                     .frame(false),
                                 )
                                 .on_hover_text("Show toolbar");
-                            if btn.clicked() {
+                            if btn.clicked_by(egui::PointerButton::Primary) {
                                 self.toolbar_collapsed = false;
                             }
                         });
@@ -1134,21 +1141,33 @@ impl eframe::App for NanoKvmApp {
                             );
                         }
 
-                        // HID Connect / Disconnect
+                        // HID Connect / Disconnect (mouse-click only to prevent Space/Enter misfire)
                         if !connected {
-                            if ui.add(theme::primary_button("Connect")).clicked() {
+                            if ui
+                                .add(theme::primary_button("Connect"))
+                                .clicked_by(egui::PointerButton::Primary)
+                            {
                                 self.connect();
                             }
-                        } else if ui.add(theme::danger_button("Disconnect")).clicked() {
+                        } else if ui
+                            .add(theme::danger_button("Disconnect"))
+                            .clicked_by(egui::PointerButton::Primary)
+                        {
                             self.disconnect();
                         }
 
                         // Video Start / Stop
                         if !self.camera.is_capturing() {
-                            if ui.add(theme::primary_button("Start Video")).clicked() {
+                            if ui
+                                .add(theme::primary_button("Start Video"))
+                                .clicked_by(egui::PointerButton::Primary)
+                            {
                                 self.start_camera();
                             }
-                        } else if ui.add(theme::danger_button("Stop Video")).clicked() {
+                        } else if ui
+                            .add(theme::danger_button("Stop Video"))
+                            .clicked_by(egui::PointerButton::Primary)
+                        {
                             self.stop_camera();
                         }
 
@@ -1170,7 +1189,7 @@ impl eframe::App for NanoKvmApp {
                                 theme::toggle_button("Key", self.capture_keyboard && connected),
                             )
                             .on_hover_text("Toggle keyboard capture")
-                            .clicked()
+                            .clicked_by(egui::PointerButton::Primary)
                         {
                             self.capture_keyboard = !self.capture_keyboard;
                         }
@@ -1180,20 +1199,23 @@ impl eframe::App for NanoKvmApp {
                                 theme::toggle_button("Mouse", self.capture_mouse && connected),
                             )
                             .on_hover_text("Toggle mouse capture")
-                            .clicked()
+                            .clicked_by(egui::PointerButton::Primary)
                         {
                             self.capture_mouse = !self.capture_mouse;
                         }
 
                         // Clipboard Paste / Cancel
                         if self.paste_job.is_some() {
-                            if ui.add(theme::danger_button("Cancel Paste")).clicked() {
+                            if ui
+                                .add(theme::danger_button("Cancel Paste"))
+                                .clicked_by(egui::PointerButton::Primary)
+                            {
                                 self.cancel_paste();
                             }
                         } else if ui
                             .add_enabled(connected, egui::Button::new("Paste"))
                             .on_hover_text("Type clipboard ASCII text to target")
-                            .clicked()
+                            .clicked_by(egui::PointerButton::Primary)
                         {
                             self.paste_from_clipboard();
                         }
@@ -1208,7 +1230,7 @@ impl eframe::App for NanoKvmApp {
                                 "Prevent target sleep (every {}s when idle)",
                                 self.jiggler_interval_secs
                             ))
-                            .clicked()
+                            .clicked_by(egui::PointerButton::Primary)
                         {
                             self.jiggler_enabled = !self.jiggler_enabled;
                         }
@@ -1291,12 +1313,16 @@ impl eframe::App for NanoKvmApp {
 
                         // Right-aligned status & Settings / Collapse buttons
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("▲").on_hover_text("Collapse toolbar").clicked() {
+                            if ui
+                                .button("▲")
+                                .on_hover_text("Collapse toolbar")
+                                .clicked_by(egui::PointerButton::Primary)
+                            {
                                 self.toolbar_collapsed = true;
                             }
                             if ui
                                 .add(theme::toggle_button("⚙ Settings", self.show_settings))
-                                .clicked()
+                                .clicked_by(egui::PointerButton::Primary)
                             {
                                 self.show_settings = !self.show_settings;
                             }

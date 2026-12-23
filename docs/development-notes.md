@@ -22,8 +22,9 @@
     2. `Closest(width x height, YUYV, fps)`
     3. `HighestResolution(width x height)`
     4. `AbsoluteHighestFrameRate`
-- **負荷軽減のソフト側フレーム間引き**:
+- **負荷軽減のソフト側フレーム間引き & `ColorImage` 事前変換**:
   - ターゲット FPS が 60 未満（30 / 15 fps 等）の場合、カメラから高レートで届いたフレームの MJPEG ➔ RGBA デコード自体をスキップして CPU/GPU 負荷を抑えています。
+  - デコード後の `egui::ColorImage` 生成もカメラワーカースレッド側で完結させ、UI スレッドでは `tex.set(frame.color_image, ...)` でゼロコピー転送する構成としています。また UI `update()` 内では GPU テクスチャ更新より先にキーボード入力を処理し、打鍵遅延を最小化しています。
 
 ---
 
@@ -40,6 +41,11 @@
    - 対策として `avail_rect` 中央に `display_size` ちょうどの `video_rect` を手動計算し、`ui.painter().image(...)` と `ui.allocate_rect(video_rect, ...)` で余白を完全に除外しています。
 4. **`Alt + \`` 等のショートカットと JIS 変換**:
    - `Ctrl` / `Alt` / `Win` が押下されているときは記号入力ではなくショートカット操作（`Alt+\`` の IME 切替等）であるため、US↔JIS の記号リマップをバイパスして物理キーコードをそのまま送信します。
+5. **キーボードキャプチャ中のツールバー誤発火防止**:
+   - `egui::Button::clicked()` はウィジェットにフォーカスが残っている状態で `Space` / `Enter` が押されると発火するため、日本語変換確定や `Tab` 移動時に `Disconnect` 等が誤作動するリスクがあります。
+   - 対策としてツールバーのアクションボタンはすべて `clicked_by(egui::PointerButton::Primary)` でマウス左クリック専用に限定し、さらにライブキーボードキャプチャ中は `egui` 側のウィジェットフォーカスを自動解除しています。
+6. **ペースト前 IME OFF（`paste_ime_off`）**:
+   - クリップボード自動打鍵ペースト時にターゲット側 IME が ON だとローマ字入力になってしまうため、オプション有効時は打鍵開始前に冪等な IME OFF キー（`Intl5Muhenkan` / `0x8B` + `Lang2` / `0x91`）を送信してから 30ms 待機してテキストを送信します（Windows 11 の一部 IME 設定では完全制御できない場合があります）。
 
 ---
 
